@@ -21,6 +21,7 @@ import { Dashboard } from './components/Dashboard';
 import { Header } from './components/Header';
 import { LeftPanel } from './components/LeftPanel';
 import { RightPanel } from './components/RightPanel';
+import type { EditorMode } from './components/RightPanel';
 import { TimelinePanel } from './components/TimelinePanel';
 import { ViewportCanvas, ViewportCanvasRef } from './components/ViewportCanvas';
 import { FontUploaderModal } from './components/FontUploaderModal';
@@ -47,6 +48,7 @@ export const App: React.FC = () => {
 
   // Viewport Zoom state
   const [zoom, setZoom] = useState<number>(0.55);
+  const [editorMode, setEditorMode] = useState<EditorMode>('design');
 
   // Timecode & Playback state
   const [currentTime, setCurrentTime] = useState<number>(0);
@@ -355,6 +357,7 @@ export const App: React.FC = () => {
 
     updateLayers((prev) => [...prev, newLayer]);
     setSelectedLayerId(id);
+    setEditorMode('design');
   };
 
   const handleUpdateLayer = (id: string, updates: Partial<Layer>) => {
@@ -406,7 +409,8 @@ export const App: React.FC = () => {
     layerId: string,
     property: AnimatableProperty,
     time: number,
-    value: number | string
+    value: number | string,
+    easing: Keyframe['easing'] = 'power2.inOut'
   ) => {
     updateLayers((prev) =>
       prev.map((layer) => {
@@ -425,7 +429,7 @@ export const App: React.FC = () => {
           id: `kf_${Date.now()}`,
           time: Number(time.toFixed(2)),
           value,
-          easing: 'power2.inOut',
+          easing,
         };
 
         if (existingIdx >= 0) {
@@ -548,14 +552,20 @@ export const App: React.FC = () => {
               layer={selectedLayer}
               currentTime={currentTime}
               onUpdateLayer={handleUpdateLayer}
-              onAddKeyframe={handleAddKeyframe}
+              editorMode={editorMode}
+              onEditorModeChange={setEditorMode}
+              onAddKeyframe={(layerId, property, time, value, easing) => {
+                handleAddKeyframe(layerId, property, time, value, easing);
+                setEditorMode('animate');
+              }}
               loadedFonts={loadedFonts}
               onOpenFontModal={() => setIsFontModalOpen(true)}
             />
           </div>
 
           {/* Bottom Motion Timeline Scrubber Panel */}
-          <TimelinePanel
+          {editorMode === 'animate' && (
+            <TimelinePanel
             layers={layers}
             selectedLayerId={selectedLayerId}
             currentTime={currentTime}
@@ -570,6 +580,7 @@ export const App: React.FC = () => {
             onUpdateKeyframe={handleUpdateKeyframe}
             onDeleteKeyframe={handleDeleteKeyframe}
           />
+          )}
 
           {/* Custom Font Uploader Modal */}
           <FontUploaderModal

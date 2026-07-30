@@ -5,17 +5,18 @@ export interface EasingOption {
   value: EasingType;
   label: string;
   category: 'Standard' | 'Expressive' | 'Bounce & Elastic';
+  shortLabel: string;
 }
 
 export const EASING_OPTIONS: EasingOption[] = [
-  { value: 'linear', label: 'Linear', category: 'Standard' },
-  { value: 'power1.out', label: 'Ease Out (Smooth)', category: 'Standard' },
-  { value: 'power2.inOut', label: 'Ease In-Out (Balanced)', category: 'Standard' },
-  { value: 'power3.out', label: 'Power3 Out (Fast Start)', category: 'Standard' },
-  { value: 'circ.out', label: 'Circular Out', category: 'Standard' },
-  { value: 'back.out', label: 'Back Out (Anticipation / Overshoot)', category: 'Expressive' },
-  { value: 'elastic.out', label: 'Elastic (Springy)', category: 'Bounce & Elastic' },
-  { value: 'bounce.out', label: 'Bounce', category: 'Bounce & Elastic' },
+  { value: 'linear', label: 'Linear', category: 'Standard', shortLabel: 'Custom' },
+  { value: 'power1.out', label: 'Ease Out (Smooth)', category: 'Standard', shortLabel: 'Smooth' },
+  { value: 'power2.inOut', label: 'Ease In-Out (Balanced)', category: 'Standard', shortLabel: 'Natural' },
+  { value: 'power3.out', label: 'Power3 Out (Fast Start)', category: 'Standard', shortLabel: 'Accelerate' },
+  { value: 'circ.out', label: 'Circular Out', category: 'Standard', shortLabel: 'Slow down' },
+  { value: 'back.out', label: 'Back Out (Anticipation / Overshoot)', category: 'Expressive', shortLabel: 'Overshoot' },
+  { value: 'elastic.out', label: 'Elastic (Springy)', category: 'Bounce & Elastic', shortLabel: 'Elastic' },
+  { value: 'bounce.out', label: 'Bounce', category: 'Bounce & Elastic', shortLabel: 'Bounce' },
 ];
 
 /**
