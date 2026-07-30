@@ -1,22 +1,30 @@
 import React from 'react';
-import { 
-  Type, 
-  Sliders, 
-  Palette, 
-  Move, 
-  Diamond as KeyframeIcon,
-  AlignLeft,
+import {
   AlignCenter,
+  AlignLeft,
   AlignRight,
-  Upload
+  ChevronDown,
+  Move,
+  Palette,
+  Plus,
+  Sliders,
+  Sparkles,
+  Type,
+  Upload,
+  Zap
 } from 'lucide-react';
-import type { Layer, AnimatableProperty, LoadedFont } from '../types/motion';
+import type { AnimatableProperty, EasingType, Layer, LoadedFont } from '../types/motion';
+import { EASING_OPTIONS } from '../utils/easings';
+
+export type EditorMode = 'design' | 'animate';
 
 interface RightPanelProps {
   layer: Layer | null;
   currentTime: number;
+  editorMode: EditorMode;
+  onEditorModeChange: (mode: EditorMode) => void;
   onUpdateLayer: (id: string, updates: Partial<Layer>) => void;
-  onAddKeyframe: (layerId: string, property: AnimatableProperty, time: number, value: number | string) => void;
+  onAddKeyframe: (layerId: string, property: AnimatableProperty, time: number, value: number | string, easing?: EasingType) => void;
   loadedFonts: LoadedFont[];
   onOpenFontModal: () => void;
 }
@@ -35,373 +43,166 @@ const NumInput: React.FC<NumInputProps> = ({ value, onChange, className, fallbac
     setStr(String(value));
   }, [value]);
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = e.target.value;
-    setStr(val);
-    if (val.trim() !== '' && !isNaN(Number(val))) {
-      onChange(Number(val));
-    }
-  };
-
-  const handleBlur = () => {
-    if (str.trim() === '' || isNaN(Number(str))) {
-      setStr(String(fallback));
-      onChange(fallback);
-    }
-  };
-
   return (
     <input
       type="text"
       inputMode="decimal"
       value={str}
-      onChange={handleChange}
-      onBlur={handleBlur}
+      onChange={(e) => {
+        const val = e.target.value;
+        setStr(val);
+        if (val.trim() !== '' && !isNaN(Number(val))) onChange(Number(val));
+      }}
+      onBlur={() => {
+        if (str.trim() === '' || isNaN(Number(str))) {
+          setStr(String(fallback));
+          onChange(fallback);
+        }
+      }}
       className={className}
     />
   );
 };
 
+const Field: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
+  <label className="space-y-1 text-[11px] text-zinc-500">
+    <span>{label}</span>
+    {children}
+  </label>
+);
+
 export const RightPanel: React.FC<RightPanelProps> = ({
   layer,
   currentTime,
+  editorMode,
+  onEditorModeChange,
   onUpdateLayer,
   onAddKeyframe,
   loadedFonts,
   onOpenFontModal
 }) => {
-  if (!layer) {
-    return (
-      <aside className="w-72 bg-[#121318] border-l border-[#22242d] p-6 flex flex-col items-center justify-center text-center text-zinc-500 text-xs select-none shrink-0">
-        <Sliders className="w-8 h-8 text-zinc-600 mb-2" />
-        <p className="font-medium text-zinc-400">No Element Selected</p>
-        <p className="text-[11px] text-zinc-600 mt-1">Select a layer from canvas or left panel to edit properties.</p>
-      </aside>
-    );
-  }
+  const [selectedEase, setSelectedEase] = React.useState<EasingType>('power2.inOut');
+  const [showEaseGrid, setShowEaseGrid] = React.useState(false);
 
-  const isKeyframed = (prop: AnimatableProperty) => {
-    return layer.tracks?.some((t) => t.property === prop && t.keyframes.length > 0);
-  };
-
-  const handleKeyframeAdd = (property: AnimatableProperty, val: number | string) => {
-    onAddKeyframe(layer.id, property, currentTime, val);
+  const addAnimation = (property: AnimatableProperty, from: number | string, to: number | string) => {
+    if (!layer) return;
+    const start = currentTime;
+    const end = Math.min(start + 0.7, Math.max(start + 0.1, 5));
+    onAddKeyframe(layer.id, property, start, from, selectedEase);
+    onAddKeyframe(layer.id, property, end, to, selectedEase);
   };
 
   return (
-    <aside className="w-72 bg-[#121318] border-l border-[#22242d] flex flex-col h-full overflow-y-auto select-none shrink-0 z-20">
-      {/* Header Info */}
-      <div className="p-3 border-b border-[#22242d] flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-indigo-400" />
-          <span className="text-xs font-bold text-zinc-200 uppercase tracking-wider">{layer.name}</span>
-        </div>
-        <span className="text-[10px] font-mono px-2 py-0.5 bg-[#1c1e27] text-zinc-400 rounded border border-[#2e303a]">
-          {layer.type}
-        </span>
+    <aside className="w-[300px] bg-white border-l border-zinc-200 flex flex-col h-full overflow-y-auto select-none shrink-0 z-20 text-zinc-900">
+      <div className="grid grid-cols-2 gap-1 p-2 bg-zinc-100 border-b border-zinc-200">
+        {(['design', 'animate'] as EditorMode[]).map((mode) => (
+          <button
+            key={mode}
+            onClick={() => onEditorModeChange(mode)}
+            className={`py-2 text-xs font-bold transition-colors ${editorMode === mode ? 'bg-[#18151f] text-white' : 'bg-white text-zinc-500 hover:text-zinc-900'}`}
+          >
+            {mode === 'design' ? 'Design' : 'Animate'}
+          </button>
+        ))}
       </div>
 
-      <div className="p-4 space-y-5 text-xs text-zinc-300">
-        {/* Transform Group */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between text-zinc-400 font-semibold text-[11px] uppercase tracking-wider">
-            <div className="flex items-center gap-1">
-              <Move className="w-3.5 h-3.5 text-indigo-400" />
-              <span>Position & Transform</span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            {/* Position X */}
-            <div className="bg-[#16171d] p-2 rounded-lg border border-[#22242d]">
-              <div className="flex items-center justify-between text-[11px] text-zinc-400 mb-1">
-                <span>X Position</span>
-                <button
-                  onClick={() => handleKeyframeAdd('x', layer.x)}
-                  className={`p-0.5 rounded hover:bg-[#2e303a] ${isKeyframed('x') ? 'text-indigo-400 font-bold' : 'text-zinc-500'}`}
-                  title="Add Keyframe at current timestamp"
-                >
-                  <KeyframeIcon className="w-3 h-3" />
-                </button>
-              </div>
-              <NumInput
-                value={Math.round(layer.x)}
-                onChange={(val) => onUpdateLayer(layer.id, { x: val })}
-                className="w-full bg-[#09090b] text-white font-mono text-xs rounded border border-[#2e303a] px-2 py-1 outline-none"
-              />
-            </div>
-
-            {/* Position Y */}
-            <div className="bg-[#16171d] p-2 rounded-lg border border-[#22242d]">
-              <div className="flex items-center justify-between text-[11px] text-zinc-400 mb-1">
-                <span>Y Position</span>
-                <button
-                  onClick={() => handleKeyframeAdd('y', layer.y)}
-                  className={`p-0.5 rounded hover:bg-[#2e303a] ${isKeyframed('y') ? 'text-indigo-400 font-bold' : 'text-zinc-500'}`}
-                  title="Add Keyframe at current timestamp"
-                >
-                  <KeyframeIcon className="w-3 h-3" />
-                </button>
-              </div>
-              <NumInput
-                value={Math.round(layer.y)}
-                onChange={(val) => onUpdateLayer(layer.id, { y: val })}
-                className="w-full bg-[#09090b] text-white font-mono text-xs rounded border border-[#2e303a] px-2 py-1 outline-none"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            {/* Scale X */}
-            <div className="bg-[#16171d] p-2 rounded-lg border border-[#22242d]">
-              <div className="flex items-center justify-between text-[11px] text-zinc-400 mb-1">
-                <span>Scale X</span>
-                <button
-                  onClick={() => handleKeyframeAdd('scaleX', layer.scaleX)}
-                  className={`p-0.5 rounded hover:bg-[#2e303a] ${isKeyframed('scaleX') ? 'text-indigo-400 font-bold' : 'text-zinc-500'}`}
-                  title="Add Keyframe"
-                >
-                  <KeyframeIcon className="w-3 h-3" />
-                </button>
-              </div>
-              <NumInput
-                value={layer.scaleX}
-                onChange={(val) => onUpdateLayer(layer.id, { scaleX: val })}
-                className="w-full bg-[#09090b] text-white font-mono text-xs rounded border border-[#2e303a] px-2 py-1 outline-none"
-                fallback={1}
-              />
-            </div>
-
-            {/* Rotation */}
-            <div className="bg-[#16171d] p-2 rounded-lg border border-[#22242d]">
-              <div className="flex items-center justify-between text-[11px] text-zinc-400 mb-1">
-                <span>Rotation (deg)</span>
-                <button
-                  onClick={() => handleKeyframeAdd('rotation', layer.rotation)}
-                  className={`p-0.5 rounded hover:bg-[#2e303a] ${isKeyframed('rotation') ? 'text-indigo-400 font-bold' : 'text-zinc-500'}`}
-                  title="Add Keyframe"
-                >
-                  <KeyframeIcon className="w-3 h-3" />
-                </button>
-              </div>
-              <NumInput
-                value={Math.round(layer.rotation)}
-                onChange={(val) => onUpdateLayer(layer.id, { rotation: val })}
-                className="w-full bg-[#09090b] text-white font-mono text-xs rounded border border-[#2e303a] px-2 py-1 outline-none"
-              />
-            </div>
-          </div>
+      {!layer ? (
+        <div className="p-6 flex flex-1 flex-col items-center justify-center text-center text-zinc-400 text-xs">
+          <Sliders className="w-8 h-8 mb-2" />
+          <p className="font-semibold text-zinc-600">No Element Selected</p>
+          <p className="mt-1">Select a layer from canvas or left panel to edit properties.</p>
         </div>
-
-        {/* Opacity & Fill Color */}
-        <div className="space-y-3 pt-2 border-t border-[#22242d]">
-          <div className="flex items-center justify-between text-zinc-400 font-semibold text-[11px] uppercase tracking-wider">
-            <div className="flex items-center gap-1">
-              <Palette className="w-3.5 h-3.5 text-pink-400" />
-              <span>Appearance & Color</span>
-            </div>
+      ) : editorMode === 'animate' ? (
+        <div className="text-xs">
+          <div className="p-4 border-b border-zinc-200 flex items-center justify-between">
+            <div className="flex items-center gap-2 font-bold"><Sparkles className="w-4 h-4 text-purple-600" />{layer.name}</div>
+            <button className="px-2 py-1 rounded bg-zinc-100 text-[10px] font-semibold">•••</button>
           </div>
 
-          {/* Opacity Slider */}
-          <div className="bg-[#16171d] p-2 rounded-lg border border-[#22242d] space-y-1">
-            <div className="flex items-center justify-between text-[11px] text-zinc-400">
-              <span>Opacity</span>
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-zinc-200">{Math.round(layer.opacity * 100)}%</span>
-                <button
-                  onClick={() => handleKeyframeAdd('opacity', layer.opacity)}
-                  className={`p-0.5 rounded hover:bg-[#2e303a] ${isKeyframed('opacity') ? 'text-indigo-400 font-bold' : 'text-zinc-500'}`}
-                  title="Add Opacity Keyframe"
-                >
-                  <KeyframeIcon className="w-3 h-3" />
-                </button>
-              </div>
+          <section className="p-4 space-y-4 border-b border-zinc-200">
+            <h3 className="font-bold text-[11px] uppercase">Initial value</h3>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Width"><NumInput value={layer.width} onChange={() => undefined} className="w-full bg-zinc-50 px-3 py-2 outline-none" /></Field>
+              <Field label="Height"><NumInput value={layer.height} onChange={() => undefined} className="w-full bg-zinc-50 px-3 py-2 outline-none" /></Field>
             </div>
-            <input
-              type="range"
-              min="0"
-              max="1"
-              step="0.01"
-              value={layer.opacity}
-              onChange={(e) => onUpdateLayer(layer.id, { opacity: Number(e.target.value) })}
-              className="w-full accent-indigo-500 cursor-pointer"
-            />
-          </div>
+          </section>
 
-          {/* Fill Color */}
-          <div className="bg-[#16171d] p-2 rounded-lg border border-[#22242d] flex items-center justify-between">
-            <span className="text-[11px] text-zinc-400">Fill Color</span>
-            <div className="flex items-center gap-2">
-              <input
-                type="color"
-                value={layer.fillColor}
-                onChange={(e) => onUpdateLayer(layer.id, { fillColor: e.target.value })}
-                className="w-6 h-6 rounded bg-transparent cursor-pointer border-none"
-              />
-              <input
-                type="text"
-                value={layer.fillColor}
-                onChange={(e) => onUpdateLayer(layer.id, { fillColor: e.target.value })}
-                className="w-20 bg-[#09090b] text-white font-mono text-xs rounded border border-[#2e303a] px-2 py-0.5 outline-none"
-              />
-              <button
-                onClick={() => handleKeyframeAdd('fillColor', layer.fillColor)}
-                className={`p-0.5 rounded hover:bg-[#2e303a] ${isKeyframed('fillColor') ? 'text-indigo-400 font-bold' : 'text-zinc-500'}`}
-                title="Add Fill Color Keyframe"
-              >
-                <KeyframeIcon className="w-3 h-3" />
+          <section className="p-4 space-y-4 border-b border-zinc-200">
+            <h3 className="font-bold text-[11px] uppercase">To</h3>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="X"><NumInput value={Math.round(layer.x + 160)} onChange={(val) => addAnimation('x', layer.x, val)} className="w-full bg-zinc-50 px-3 py-2 outline-none" /></Field>
+              <Field label="Opacity"><NumInput value={100} onChange={(val) => addAnimation('opacity', layer.opacity, val / 100)} className="w-full bg-zinc-50 px-3 py-2 outline-none" /></Field>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-[11px]">Anchor point</span>
+              <button className="flex items-center gap-2 px-3 py-2 bg-zinc-50"><span>Center</span><ChevronDown className="w-3 h-3" /></button>
+            </div>
+          </section>
+
+          <section className="p-4 space-y-4 border-b border-zinc-200 relative">
+            <div className="flex items-center justify-between"><h3 className="font-bold text-[11px] uppercase">Animation</h3><button>•••</button></div>
+            <Field label="Duration"><NumInput value={0.7} onChange={() => undefined} className="w-full bg-zinc-50 px-3 py-2 outline-none" /></Field>
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] text-zinc-500">Easing</span>
+              <button onClick={() => setShowEaseGrid((v) => !v)} className="w-32 flex justify-between items-center px-3 py-2 bg-zinc-50 font-semibold">
+                {EASING_OPTIONS.find((e) => e.value === selectedEase)?.shortLabel || 'Smooth'} <Sliders className="w-3 h-3" />
               </button>
             </div>
-          </div>
-        </div>
-
-        {/* Text Layer Specific Properties */}
-        {layer.type === 'text' && (
-          <div className="space-y-3 pt-2 border-t border-[#22242d]">
-            <div className="flex items-center justify-between text-zinc-400 font-semibold text-[11px] uppercase tracking-wider">
-              <div className="flex items-center gap-1">
-                <Type className="w-3.5 h-3.5 text-purple-400" />
-                <span>Text Properties</span>
-              </div>
-            </div>
-
-            {/* Text Content */}
-            <div className="space-y-1">
-              <label className="text-[11px] text-zinc-400">Text Content</label>
-              <textarea
-                rows={2}
-                value={layer.text || ''}
-                onChange={(e) => onUpdateLayer(layer.id, { text: e.target.value })}
-                className="w-full bg-[#09090b] text-white text-xs rounded border border-[#2e303a] p-2 outline-none resize-none"
-              />
-            </div>
-
-            {/* Font Family Selector (includes Custom Uploaded Fonts!) */}
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-[11px]">
-                <label className="text-zinc-400">Font Family</label>
-                <button
-                  onClick={onOpenFontModal}
-                  className="text-purple-400 hover:text-purple-300 flex items-center gap-1 text-[10px]"
-                >
-                  <Upload className="w-3 h-3" />
-                  <span>Upload Font</span>
-                </button>
-              </div>
-              <select
-                value={layer.fontFamily || 'Inter'}
-                onChange={(e) => onUpdateLayer(layer.id, { fontFamily: e.target.value })}
-                className="w-full bg-[#09090b] text-white text-xs rounded border border-[#2e303a] p-2 outline-none cursor-pointer"
-              >
-                <optgroup label="Custom Uploaded Fonts">
-                  {loadedFonts.filter(f => f.custom).map(f => (
-                    <option key={f.family} value={f.family}>
-                      ✨ {f.family}
-                    </option>
-                  ))}
-                  {loadedFonts.filter(f => f.custom).length === 0 && (
-                    <option disabled value="">(No custom fonts uploaded yet)</option>
-                  )}
-                </optgroup>
-                <optgroup label="System Fonts">
-                  {loadedFonts.filter(f => !f.custom).map(f => (
-                    <option key={f.family} value={f.family}>
-                      {f.family}
-                    </option>
-                  ))}
-                </optgroup>
-              </select>
-            </div>
-
-            {/* Font Size & Alignment */}
-            <div className="grid grid-cols-2 gap-2">
-              <div className="space-y-1">
-                <label className="text-[11px] text-zinc-400">Font Size (px)</label>
-                <NumInput
-                  value={layer.fontSize || 48}
-                  onChange={(val) => {
-                    const estimatedH = Math.round(val * 1.25);
-                    onUpdateLayer(layer.id, {
-                      fontSize: val,
-                      height: estimatedH,
-                    });
-                  }}
-                  className="w-full bg-[#09090b] text-white font-mono text-xs rounded border border-[#2e303a] px-2 py-1 outline-none"
-                  fallback={48}
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-[11px] text-zinc-400">Align</label>
-                <div className="flex bg-[#09090b] p-1 rounded border border-[#2e303a] justify-around">
-                  <button
-                    onClick={() => onUpdateLayer(layer.id, { textAlign: 'left' })}
-                    className={`p-1 rounded ${layer.textAlign === 'left' ? 'bg-[#2e303a] text-white' : 'text-zinc-500'}`}
-                  >
-                    <AlignLeft className="w-3.5 h-3.5" />
+            {showEaseGrid && (
+              <div className="absolute right-[300px] top-0 w-48 bg-[#18151f] text-white p-4 grid grid-cols-2 gap-2 shadow-2xl z-40">
+                {EASING_OPTIONS.map((ease) => (
+                  <button key={ease.value} onClick={() => { setSelectedEase(ease.value); setShowEaseGrid(false); }} className={`h-16 rounded-sm flex flex-col items-center justify-center gap-1 ${selectedEase === ease.value ? 'bg-sky-400' : 'bg-[#282430]'}`}>
+                    <span className="text-xl leading-none">⌁</span><span className="text-[10px]">{ease.shortLabel}</span>
                   </button>
-                  <button
-                    onClick={() => onUpdateLayer(layer.id, { textAlign: 'center' })}
-                    className={`p-1 rounded ${layer.textAlign === 'center' || !layer.textAlign ? 'bg-[#2e303a] text-white' : 'text-zinc-500'}`}
-                  >
-                    <AlignCenter className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={() => onUpdateLayer(layer.id, { textAlign: 'right' })}
-                    className={`p-1 rounded ${layer.textAlign === 'right' ? 'bg-[#2e303a] text-white' : 'text-zinc-500'}`}
-                  >
-                    <AlignRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Shape Layer Specific Properties */}
-        {layer.type === 'shape' && (
-          <div className="space-y-3 pt-2 border-t border-[#22242d]">
-            <div className="flex items-center justify-between text-zinc-400 font-semibold text-[11px] uppercase tracking-wider">
-              <span>Shape Options</span>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-[11px] text-zinc-400">Width x Height</label>
-              <div className="grid grid-cols-2 gap-2">
-                <NumInput
-                  value={layer.width}
-                  onChange={(val) => onUpdateLayer(layer.id, { width: val })}
-                  className="w-full bg-[#09090b] text-white font-mono text-xs rounded border border-[#2e303a] px-2 py-1 outline-none"
-                  fallback={100}
-                />
-                <NumInput
-                  value={layer.height}
-                  onChange={(val) => onUpdateLayer(layer.id, { height: val })}
-                  className="w-full bg-[#09090b] text-white font-mono text-xs rounded border border-[#2e303a] px-2 py-1 outline-none"
-                  fallback={100}
-                />
-              </div>
-            </div>
-
-            {layer.shapeType === 'rect' && (
-              <div className="space-y-1">
-                <div className="flex justify-between text-[11px] text-zinc-400">
-                  <span>Corner Radius</span>
-                  <span className="font-mono">{layer.borderRadius || 0}px</span>
-                </div>
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  value={layer.borderRadius || 0}
-                  onChange={(e) => onUpdateLayer(layer.id, { borderRadius: Number(e.target.value) })}
-                  className="w-full accent-indigo-500 cursor-pointer"
-                />
+                ))}
               </div>
             )}
+          </section>
+
+          <div className="p-3 space-y-2">
+            <button onClick={() => addAnimation('opacity', 0, layer.opacity)} className="w-full bg-[#813cf4] hover:bg-[#7130dd] text-white font-bold py-3">New Animation</button>
+            <button onClick={() => addAnimation('scaleX', 0, layer.scaleX)} className="w-full bg-purple-100 text-[#813cf4] font-bold py-3"><Plus className="inline w-4 h-4 mr-1" />Add animation</button>
           </div>
-        )}
-      </div>
+        </div>
+      ) : (
+        <div className="p-4 space-y-5 text-xs">
+          <div className="flex items-center justify-between border-b border-zinc-200 pb-3">
+            <div className="flex items-center gap-2 font-bold"><Zap className="w-4 h-4 text-purple-600" />Scene 1</div>
+            <button className="px-2 py-1 bg-zinc-50">•••</button>
+          </div>
+
+          <section className="space-y-3">
+            <h3 className="font-bold">Layout</h3>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="X"><NumInput value={Math.round(layer.x)} onChange={(val) => onUpdateLayer(layer.id, { x: val })} className="w-full bg-zinc-50 px-3 py-2 outline-none" /></Field>
+              <Field label="Y"><NumInput value={Math.round(layer.y)} onChange={(val) => onUpdateLayer(layer.id, { y: val })} className="w-full bg-zinc-50 px-3 py-2 outline-none" /></Field>
+              <Field label="Width"><NumInput value={layer.width} onChange={(val) => onUpdateLayer(layer.id, { width: val })} className="w-full bg-zinc-50 px-3 py-2 outline-none" /></Field>
+              <Field label="Height"><NumInput value={layer.height} onChange={(val) => onUpdateLayer(layer.id, { height: val })} className="w-full bg-zinc-50 px-3 py-2 outline-none" /></Field>
+              <Field label="Scale"><NumInput value={layer.scaleX} onChange={(val) => onUpdateLayer(layer.id, { scaleX: val, scaleY: val })} className="w-full bg-zinc-50 px-3 py-2 outline-none" fallback={1} /></Field>
+              <Field label="Rotation"><NumInput value={Math.round(layer.rotation)} onChange={(val) => onUpdateLayer(layer.id, { rotation: val })} className="w-full bg-zinc-50 px-3 py-2 outline-none" /></Field>
+            </div>
+          </section>
+
+          <section className="space-y-3 pt-4 border-t border-zinc-200">
+            <div className="flex items-center gap-2 font-bold"><Palette className="w-4 h-4 text-purple-600" />Fill</div>
+            <div className="flex items-center gap-3">
+              <input type="color" value={layer.fillColor} onChange={(e) => onUpdateLayer(layer.id, { fillColor: e.target.value })} />
+              <input type="text" value={layer.fillColor} onChange={(e) => onUpdateLayer(layer.id, { fillColor: e.target.value })} className="flex-1 bg-zinc-50 px-3 py-2 outline-none" />
+            </div>
+            <Field label="Opacity"><input type="range" min="0" max="1" step="0.01" value={layer.opacity} onChange={(e) => onUpdateLayer(layer.id, { opacity: Number(e.target.value) })} className="w-full accent-[#813cf4]" /></Field>
+          </section>
+
+          {layer.type === 'text' && (
+            <section className="space-y-3 pt-4 border-t border-zinc-200">
+              <div className="flex items-center gap-2 font-bold"><Type className="w-4 h-4 text-purple-600" />Text</div>
+              <textarea value={layer.text || ''} onChange={(e) => onUpdateLayer(layer.id, { text: e.target.value })} className="w-full bg-zinc-50 p-3 outline-none" />
+              <div className="flex items-center justify-between"><span className="text-zinc-500">Font Family</span><button onClick={onOpenFontModal} className="text-purple-600 flex items-center gap-1"><Upload className="w-3 h-3" />Upload</button></div>
+              <select value={layer.fontFamily || 'Inter'} onChange={(e) => onUpdateLayer(layer.id, { fontFamily: e.target.value })} className="w-full bg-zinc-50 p-2 outline-none">{loadedFonts.map((f) => <option key={f.family} value={f.family}>{f.family}</option>)}</select>
+              <div className="flex gap-2"><button onClick={() => onUpdateLayer(layer.id, { textAlign: 'left' })}><AlignLeft /></button><button onClick={() => onUpdateLayer(layer.id, { textAlign: 'center' })}><AlignCenter /></button><button onClick={() => onUpdateLayer(layer.id, { textAlign: 'right' })}><AlignRight /></button></div>
+            </section>
+          )}
+        </div>
+      )}
     </aside>
   );
 };
