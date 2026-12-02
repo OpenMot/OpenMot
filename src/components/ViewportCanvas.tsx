@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState, useCallback, useImperativeHandle, forwardRef } from 'react';
-import { Application, Container, Graphics, Text, TextStyle, Sprite, Texture, Assets } from 'pixi.js';
+import { Application, Container, Graphics, Text, TextStyle, Sprite, Texture, Assets, BlurFilter } from 'pixi.js';
 import type { Layer, CanvasConfig } from '../types/motion';
 import { evaluateLayerAtTime } from '../utils/animationEngine';
+import type { EditorMode } from './RightPanel';
 
 interface ViewportCanvasProps {
   canvasConfig: CanvasConfig;
@@ -12,6 +13,7 @@ interface ViewportCanvasProps {
   setZoom: (z: number | ((prev: number) => number)) => void;
   onSelectLayer: (id: string | null) => void;
   onUpdateLayer: (id: string, updates: Partial<Layer>) => void;
+  editorMode?: EditorMode;
 }
 
 export interface ViewportCanvasRef {
@@ -33,6 +35,183 @@ function hexToNumber(hex: string): number {
 // Handle positions for resize
 type HandlePosition = 'tl' | 'tr' | 'bl' | 'br' | 'tm' | 'bm' | 'ml' | 'mr';
 
+function getShapePoints(shapeType: string | undefined, w: number, h: number, borderRadius: number = 0): { x: number; y: number }[] {
+  const pts: { x: number; y: number }[] = [];
+  const rx = w / 2;
+  const ry = h / 2;
+
+  switch (shapeType) {
+    case 'circle': {
+      const count = 64;
+      for (let i = 0; i <= count; i++) {
+        const angle = (2 * Math.PI * i) / count;
+        pts.push({ x: Math.cos(angle) * rx, y: Math.sin(angle) * ry });
+      }
+      break;
+    }
+    case 'star': {
+      const numPoints = 5;
+      const innerRx = rx * 0.4;
+      const innerRy = ry * 0.4;
+      for (let i = 0; i <= numPoints * 2; i++) {
+        const angle = (Math.PI / numPoints) * i - Math.PI / 2;
+        const currentRx = i % 2 === 0 ? rx : innerRx;
+        const currentRy = i % 2 === 0 ? ry : innerRy;
+        pts.push({ x: Math.cos(angle) * currentRx, y: Math.sin(angle) * currentRy });
+      }
+      break;
+    }
+    case 'hexagon': {
+      for (let i = 0; i <= 6; i++) {
+        const angle = (Math.PI / 3) * i - Math.PI / 2;
+        pts.push({ x: Math.cos(angle) * rx, y: Math.sin(angle) * ry });
+      }
+      break;
+    }
+    case 'pentagon': {
+      for (let i = 0; i <= 5; i++) {
+        const angle = ((2 * Math.PI) / 5) * i - Math.PI / 2;
+        pts.push({ x: Math.cos(angle) * rx, y: Math.sin(angle) * ry });
+      }
+      break;
+    }
+    case 'diamond': {
+      pts.push({ x: 0, y: -ry }, { x: rx, y: 0 }, { x: 0, y: ry }, { x: -rx, y: 0 }, { x: 0, y: -ry });
+      break;
+    }
+    case 'triangle': {
+      pts.push({ x: 0, y: -ry }, { x: rx, y: ry }, { x: -rx, y: ry }, { x: 0, y: -ry });
+      break;
+    }
+    case 'heart': {
+      const count = 64;
+      for (let i = 0; i <= count; i++) {
+        const t = (2 * Math.PI * i) / count;
+        const x = 16 * Math.pow(Math.sin(t), 3);
+        const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+        pts.push({ x: (x / 16) * rx, y: (y / 17) * ry });
+      }
+      break;
+    }
+    default: {
+      if (!borderRadius || borderRadius <= 0) {
+        pts.push({ x: -rx, y: -ry }, { x: rx, y: -ry }, { x: rx, y: ry }, { x: -rx, y: ry }, { x: -rx, y: -ry });
+      } else {
+        const r = Math.min(borderRadius, rx, ry);
+        const segs = 8;
+        for (let i = 0; i <= segs; i++) {
+          const a = -Math.PI / 2 + (Math.PI / 2) * (i / segs);
+          pts.push({ x: rx - r + r * Math.cos(a), y: -ry + r + r * Math.sin(a) });
+        }
+        for (let i = 0; i <= segs; i++) {
+          const a = (Math.PI / 2) * (i / segs);
+          pts.push({ x: rx - r + r * Math.cos(a), y: ry - r + r * Math.sin(a) });
+        }
+        for (let i = 0; i <= segs; i++) {
+          const a = Math.PI / 2 + (Math.PI / 2) * (i / segs);
+          pts.push({ x: -rx + r + r * Math.cos(a), y: ry - r + r * Math.sin(a) });
+        }
+        for (let i = 0; i <= segs; i++) {
+          const a = Math.PI + (Math.PI / 2) * (i / segs);
+          pts.push({ x: -rx + r + r * Math.cos(a), y: -ry + r + r * Math.sin(a) });
+        }
+      }
+      break;
+    }
+  }
+  return pts;
+}
+
+function drawStrokeForShape(
+  graphics: any,
+  shapeType: string | undefined,
+  w: number,
+  h: number,
+  strokeColor: number,
+  strokeWidth: number,
+  strokeStyle: 'solid' | 'dotted' | 'dashed' = 'solid',
+  borderRadius: number = 0
+) {
+  graphics.clear();
+  if (!strokeWidth || strokeWidth <= 0) return;
+
+  const pts = getShapePoints(shapeType, w, h, borderRadius);
+
+  if (strokeStyle === 'solid' || !strokeStyle) {
+    if (shapeType === 'circle') {
+      graphics.ellipse(0, 0, w / 2, h / 2);
+    } else if (shapeType === 'square' || shapeType === 'rect' || shapeType === 'rectangle' || !shapeType) {
+      const maxR = Math.min(w, h) / 2;
+      const r = Math.min(borderRadius || 0, maxR);
+      graphics.roundRect(-w / 2, -h / 2, w, h, r);
+    } else {
+      const flatPts = pts.flatMap(p => [p.x, p.y]);
+      graphics.poly(flatPts);
+    }
+    graphics.stroke({ color: strokeColor, width: strokeWidth, alpha: 1 });
+  } else if (strokeStyle === 'dotted') {
+    const dotRadius = Math.max(1, strokeWidth / 2);
+    const spacing = strokeWidth * 2.5;
+
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p1 = pts[i];
+      const p2 = pts[i + 1];
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist === 0) continue;
+
+      let d = 0;
+      while (d < dist) {
+        const ratio = d / dist;
+        const x = p1.x + dx * ratio;
+        const y = p1.y + dy * ratio;
+        graphics.ellipse(x, y, dotRadius, dotRadius);
+        graphics.fill({ color: strokeColor });
+        d += spacing;
+      }
+    }
+  } else if (strokeStyle === 'dashed') {
+    const dashLen = strokeWidth * 3;
+    const gapLen = strokeWidth * 2;
+    let isDash = true;
+    let remaining = isDash ? dashLen : gapLen;
+
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p1 = pts[i];
+      const p2 = pts[i + 1];
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const segLen = Math.hypot(dx, dy);
+      if (segLen === 0) continue;
+
+      let segPos = 0;
+      while (segPos < segLen) {
+        const step = Math.min(remaining, segLen - segPos);
+        const r1 = segPos / segLen;
+        const r2 = (segPos + step) / segLen;
+        const x1 = p1.x + dx * r1;
+        const y1 = p1.y + dy * r1;
+        const x2 = p1.x + dx * r2;
+        const y2 = p1.y + dy * r2;
+
+        if (isDash) {
+          graphics.moveTo(x1, y1);
+          graphics.lineTo(x2, y2);
+          graphics.stroke({ color: strokeColor, width: strokeWidth, alpha: 1 });
+        }
+
+        segPos += step;
+        remaining -= step;
+        if (remaining <= 0) {
+          isDash = !isDash;
+          remaining = isDash ? dashLen : gapLen;
+        }
+      }
+    }
+  }
+}
+
 // Draw all shape types into a Graphics node — shapes are drawn centered at (0,0)
 function drawShapeIntoGraphics(
   node: any,
@@ -40,13 +219,16 @@ function drawShapeIntoGraphics(
   w: number,
   h: number,
   fillColor: number,
-  borderRadius?: number
+  borderRadius?: number,
+  cx: number = 0,
+  cy: number = 0,
+  skipClear: boolean = false
 ) {
-  node.clear();
+  if (!skipClear) node.clear();
 
   switch (shapeType) {
     case 'circle':
-      node.ellipse(0, 0, w / 2, h / 2);
+      node.ellipse(cx, cy, w / 2, h / 2);
       break;
 
     case 'star': {
@@ -60,21 +242,21 @@ function drawShapeIntoGraphics(
         const angle = (Math.PI / numPoints) * i - Math.PI / 2;
         const currentRx = i % 2 === 0 ? rx : innerRx;
         const currentRy = i % 2 === 0 ? ry : innerRy;
-        pts.push(Math.cos(angle) * currentRx, Math.sin(angle) * currentRy);
+        pts.push(cx + Math.cos(angle) * currentRx, cy + Math.sin(angle) * currentRy);
       }
       node.poly(pts);
       break;
     }
 
     case 'triangle':
-      node.poly([-w / 2, h / 2, 0, -h / 2, w / 2, h / 2]);
+      node.poly([cx - w / 2, cy + h / 2, cx, cy - h / 2, cx + w / 2, cy + h / 2]);
       break;
 
     case 'hexagon': {
       const pts: number[] = [];
       for (let i = 0; i < 6; i++) {
         const angle = (Math.PI / 3) * i - Math.PI / 2;
-        pts.push(Math.cos(angle) * (w / 2), Math.sin(angle) * (h / 2));
+        pts.push(cx + Math.cos(angle) * (w / 2), cy + Math.sin(angle) * (h / 2));
       }
       node.poly(pts);
       break;
@@ -84,23 +266,23 @@ function drawShapeIntoGraphics(
       const pts: number[] = [];
       for (let i = 0; i < 5; i++) {
         const angle = ((2 * Math.PI) / 5) * i - Math.PI / 2;
-        pts.push(Math.cos(angle) * (w / 2), Math.sin(angle) * (h / 2));
+        pts.push(cx + Math.cos(angle) * (w / 2), cy + Math.sin(angle) * (h / 2));
       }
       node.poly(pts);
       break;
     }
 
     case 'diamond':
-      node.poly([0, -h / 2, w / 2, 0, 0, h / 2, -w / 2, 0]);
+      node.poly([cx, cy - h / 2, cx + w / 2, cy, cx, cy + h / 2, cx - w / 2, cy]);
       break;
 
     case 'heart': {
       const sx = w / 200;
       const sy = h / 200;
-      node.moveTo(0, -30 * sy);
-      node.bezierCurveTo(-50 * sx, -80 * sy, -100 * sx, -20 * sy, 0, 50 * sy);
-      node.moveTo(0, -30 * sy);
-      node.bezierCurveTo(50 * sx, -80 * sy, 100 * sx, -20 * sy, 0, 50 * sy);
+      node.moveTo(cx, cy - 30 * sy);
+      node.bezierCurveTo(cx - 50 * sx, cy - 80 * sy, cx - 100 * sx, cy - 20 * sy, cx, cy + 50 * sy);
+      node.moveTo(cx, cy - 30 * sy);
+      node.bezierCurveTo(cx + 50 * sx, cy - 80 * sy, cx + 100 * sx, cy - 20 * sy, cx, cy + 50 * sy);
       break;
     }
 
@@ -109,9 +291,9 @@ function drawShapeIntoGraphics(
       const outerRy = h / 2;
       const innerRx = outerRx * 0.6;
       const innerRy = outerRy * 0.6;
-      node.ellipse(0, 0, outerRx, outerRy);
+      node.ellipse(cx, cy, outerRx, outerRy);
       node.fill({ color: fillColor });
-      node.ellipse(0, 0, innerRx, innerRy);
+      node.ellipse(cx, cy, innerRx, innerRy);
       node.cut();
       return; // skip the fill below since ring uses cut
     }
@@ -122,27 +304,122 @@ function drawShapeIntoGraphics(
       const headW = w / 2;
       const headH = h / 2;
       node.poly([
-        -headW, -bodyH / 2,
-        bodyW * 0.3, -bodyH / 2,
-        bodyW * 0.3, -headH,
-        headW, 0,
-        bodyW * 0.3, headH,
-        bodyW * 0.3, bodyH / 2,
-        -headW, bodyH / 2,
+        cx - headW, cy - bodyH / 2,
+        cx + bodyW * 0.3, cy - bodyH / 2,
+        cx + bodyW * 0.3, cy - headH,
+        cx + headW, cy,
+        cx + bodyW * 0.3, cy + headH,
+        cx + bodyW * 0.3, cy + bodyH / 2,
+        cx - headW, cy + bodyH / 2,
       ]);
       break;
     }
 
+    case 'square':
+    case 'rectangle':
+    case 'rect':
     default: {
-      // Rect with corner radius
       const maxRadius = Math.min(w, h) / 2;
       const radius = Math.min(borderRadius || 0, maxRadius);
-      node.roundRect(-w / 2, -h / 2, w, h, radius);
+      node.roundRect(cx - w / 2, cy - h / 2, w, h, radius);
       break;
     }
   }
 
   node.fill({ color: fillColor });
+}
+
+function drawShadowForLayer(
+  shadowNode: any,
+  innerShadowMask: any,
+  layerContainer: any,
+  node: any,
+  layer: Layer,
+  w: number,
+  h: number,
+  maskW: number,
+  maskH: number
+) {
+  if (!shadowNode) return;
+  shadowNode.clear();
+  if (innerShadowMask) innerShadowMask.clear();
+  shadowNode.filters = [];
+
+  if (!layer.shadowEnabled) return;
+
+  const colorNum = hexToNumber(layer.shadowColor || '#000000');
+  const opacity = layer.shadowOpacity ?? 0.5;
+  const offX = layer.shadowOffsetX ?? 0;
+  const offY = layer.shadowOffsetY ?? 4;
+  const blur = layer.shadowBlur ?? 8;
+  const type = layer.shadowType || 'out';
+
+  const shape = layer.type === 'shape'
+    ? layer.shapeType
+    : (layer.cropShape && layer.cropShape !== 'none' ? layer.cropShape : 'rect');
+
+  // Compute padding that accounts for both blur spread and offset distance
+  const absOffX = Math.abs(offX);
+  const absOffY = Math.abs(offY);
+  const maxOffset = Math.max(absOffX, absOffY);
+  const filterPadding = Math.max(40, blur * 3 + maxOffset + 20);
+
+  if (type === 'out') {
+    // === SHADOW OUT (Drop Shadow) ===
+    // Draw shadow shape at origin, then position the entire node via x/y offset
+    shadowNode.x = offX;
+    shadowNode.y = offY;
+    shadowNode.alpha = opacity;
+    shadowNode.mask = null;
+
+    drawShapeIntoGraphics(shadowNode, shape, maskW, maskH, colorNum, layer.borderRadius);
+
+    if (blur > 0) {
+      try {
+        const filter = new BlurFilter({ strength: blur });
+        filter.padding = filterPadding;
+        shadowNode.filters = [filter];
+      } catch (e) {
+        // ignore
+      }
+    }
+
+    if (layerContainer.children.includes(shadowNode)) {
+      layerContainer.setChildIndex(shadowNode, 0);
+    }
+  } else {
+    // === SHADOW IN (Inner Shadow) ===
+    shadowNode.x = 0;
+    shadowNode.y = 0;
+    shadowNode.alpha = opacity;
+
+    if (innerShadowMask) {
+      drawShapeIntoGraphics(innerShadowMask, shape, maskW, maskH, 0xffffff, layer.borderRadius);
+      shadowNode.mask = innerShadowMask;
+    }
+
+    const pad = Math.max(80, blur * 4 + maxOffset + 40);
+    shadowNode.rect(-maskW / 2 - pad, -maskH / 2 - pad, maskW + pad * 2, maskH + pad * 2);
+    shadowNode.fill({ color: colorNum });
+
+    // Inner cutout shape at (offX, offY)
+    drawShapeIntoGraphics(shadowNode, shape, maskW, maskH, colorNum, layer.borderRadius, offX, offY, true);
+    shadowNode.cut();
+
+    if (blur > 0) {
+      try {
+        const filter = new BlurFilter({ strength: blur });
+        filter.padding = filterPadding;
+        shadowNode.filters = [filter];
+      } catch (e) {
+        // ignore
+      }
+    }
+
+    if (layerContainer.children.includes(shadowNode)) {
+      layerContainer.setChildIndex(shadowNode, layerContainer.children.length - 1);
+    }
+  }
 }
 
 export const ViewportCanvas = forwardRef<ViewportCanvasRef, ViewportCanvasProps>(({
@@ -154,6 +431,7 @@ export const ViewportCanvas = forwardRef<ViewportCanvasRef, ViewportCanvasProps>
   setZoom,
   onSelectLayer,
   onUpdateLayer,
+  editorMode = 'animate',
 }, ref) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const pixiAppRef = useRef<any>(null);
@@ -166,13 +444,16 @@ export const ViewportCanvas = forwardRef<ViewportCanvasRef, ViewportCanvasProps>
   currentTimeRef.current = currentTime;
 
   // Persistent Display Object Registry for zero GC allocation during 60 FPS playback
-  const displayNodesRef = useRef<Map<string, { container: any; node: any; type: string }>>(new Map());
+  const displayNodesRef = useRef<Map<string, { container: any; node: any; shadowNode?: any; innerShadowMask?: any; strokeNode?: any; maskNode?: any; type: string }>>(new Map());
   const textureCacheRef = useRef<Map<string, any>>(new Map());
 
   // Pan offset state
   const [panOffset, setPanOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
   const startPanRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  // Canvas inline text editing state
+  const [editingLayerId, setEditingLayerId] = useState<string | null>(null);
 
   // Dragging element state
   const [isDraggingElement, setIsDraggingElement] = useState(false);
@@ -289,6 +570,13 @@ export const ViewportCanvas = forwardRef<ViewportCanvasRef, ViewportCanvasProps>
 
         const layerContainer = new Container();
         let node: any = null;
+        const shadowNode = new Graphics();
+        const innerShadowMask = new Graphics();
+        const strokeNode = new Graphics();
+        const maskNode = new Graphics();
+
+        layerContainer.addChild(shadowNode);
+        layerContainer.addChild(innerShadowMask);
 
         if (layer.type === 'text') {
           const style = new TextStyle({
@@ -298,6 +586,11 @@ export const ViewportCanvas = forwardRef<ViewportCanvasRef, ViewportCanvasProps>
             align: layer.textAlign || 'center',
             wordWrap: true,
             wordWrapWidth: layer.width || 600,
+            stroke: layer.strokeWidth && layer.strokeWidth > 0 ? {
+              color: layer.strokeColor || '#ffffff',
+              width: layer.strokeWidth,
+              join: 'round',
+            } : undefined,
           });
           node = new Text({
             text: layer.text || '',
@@ -307,9 +600,11 @@ export const ViewportCanvas = forwardRef<ViewportCanvasRef, ViewportCanvasProps>
           node.anchor.set(alignX, 0.5);
           node.x = (alignX - 0.5) * (layer.width || 600);
           layerContainer.addChild(node);
+          layerContainer.addChild(strokeNode);
         } else if (layer.type === 'shape') {
           node = new Graphics();
           layerContainer.addChild(node);
+          layerContainer.addChild(strokeNode);
         } else if (layer.type === 'image') {
           // Start with a placeholder sprite; texture loaded async below
           node = new Sprite(Texture.WHITE);
@@ -317,31 +612,28 @@ export const ViewportCanvas = forwardRef<ViewportCanvasRef, ViewportCanvasProps>
           // Make invisible until real texture loads
           node.visible = false;
           layerContainer.addChild(node);
+          layerContainer.addChild(maskNode);
+          layerContainer.addChild(strokeNode);
 
           // Kick off async texture load
           if (layer.src) {
             const layerId = layer.id;
-            const targetW = layer.width || 300;
-            const targetH = layer.height || 300;
             loadTextureAsync(layer.src).then((tex) => {
               const currentEntry = displayNodesRef.current.get(layerId);
               if (currentEntry && currentEntry.node && !currentEntry.node.destroyed && tex) {
                 currentEntry.node.texture = tex;
-                currentEntry.node.width = targetW;
-                currentEntry.node.height = targetH;
+                currentEntry.node.scale.set(1, 1);
                 currentEntry.node.visible = true;
-                // Trigger a re-render
                 if (pixiAppRef.current) {
-                  pixiAppRef.current.render();
+                  renderSceneGraph(currentTimeRef.current);
                 }
-                setRenderTick((v) => v + 1);
               }
             });
           }
         }
 
         root.addChild(layerContainer);
-        entry = { container: layerContainer, node, type: layer.type };
+        entry = { container: layerContainer, node, shadowNode, innerShadowMask, strokeNode, maskNode, type: layer.type };
         displayNodesRef.current.set(layer.id, entry);
       }
 
@@ -354,8 +646,10 @@ export const ViewportCanvas = forwardRef<ViewportCanvasRef, ViewportCanvasProps>
       container.visible = layer.visible;
       if (!layer.visible) continue;
 
-      // Evaluate animated properties at timestamp t
-      const evalProps = evaluateLayerAtTime(layer, t);
+      // Evaluate animated properties at timestamp t (in design mode, use static/base values)
+      const evalProps = editorMode === 'design'
+        ? { x: layer.x, y: layer.y, scaleX: layer.scaleX, scaleY: layer.scaleY, rotation: layer.rotation, opacity: layer.opacity, fillColor: layer.fillColor }
+        : evaluateLayerAtTime(layer, t);
 
       container.x = evalProps.x;
       container.y = evalProps.y;
@@ -365,43 +659,256 @@ export const ViewportCanvas = forwardRef<ViewportCanvasRef, ViewportCanvasProps>
 
       // Update node-specific properties
       if (layer.type === 'text' && node) {
-        node.text = layer.text || '';
+        // Apply text transform before rendering
+        let displayText = layer.text || '';
+        switch (layer.textTransform) {
+          case 'uppercase':
+            displayText = displayText.toUpperCase();
+            break;
+          case 'lowercase':
+            displayText = displayText.toLowerCase();
+            break;
+          case 'capitalize':
+            displayText = displayText.replace(/\b\w/g, char => char.toUpperCase());
+            break;
+          default:
+            // 'none' - use original text
+            break;
+        }
+        node.text = displayText;
+
         node.style.fontFamily = layer.fontFamily || 'Inter, sans-serif';
         node.style.fontSize = layer.fontSize || 48;
         node.style.fill = evalProps.fillColor || '#ffffff';
         node.style.align = layer.textAlign || 'center';
         node.style.wordWrapWidth = layer.width || 600;
+        
+        // Apply text stroke
+        if (layer.strokeWidth && layer.strokeWidth > 0) {
+          node.style.stroke = {
+            color: layer.strokeColor || '#ffffff',
+            width: layer.strokeWidth,
+            join: 'round',
+          };
+        } else {
+          node.style.stroke = null;
+        }
+
+        // Apply letter spacing
+        if (layer.letterSpacing !== undefined && layer.letterSpacing !== 0) {
+          node.style.letterSpacing = layer.letterSpacing;
+        } else {
+          node.style.letterSpacing = 0;
+        }
+
+        // Parse and apply font style (weight, italic, underline, strikethrough)
+        const fontStyle = layer.fontStyle || 'default';
+        const parts = fontStyle.split('-');
+        const weight = parts[0];
+        const decoration = parts[1];
+
+        // Map weight names to CSS font-weight values
+        const weightMap: Record<string, string> = {
+          'thin': '100',
+          'default': '400',
+          'medium': '600',
+          'bold': '800',
+        };
+
+        node.style.fontWeight = weightMap[weight] || '400';
+        node.style.fontStyle = decoration === 'italic' ? 'italic' : 'normal';
+
         const alignX = layer.textAlign === 'left' ? 0 : layer.textAlign === 'right' ? 1 : 0.5;
         node.anchor.x = alignX;
         node.x = (alignX - 0.5) * (layer.width || 600);
+
+        // Draw Underline or Strikethrough graphics on strokeNode if text has decoration
+        if (entry.strokeNode) {
+          entry.strokeNode.clear();
+          if (decoration === 'underline' || decoration === 'strikethrough') {
+            const textW = node.width;
+            const textH = node.height || layer.fontSize || 48;
+            const startX = node.x - alignX * textW;
+            const endX = startX + textW;
+            const lineThickness = Math.max(2, Math.round((layer.fontSize || 48) / 18));
+            const strokeColorNum = hexToNumber(evalProps.fillColor || '#ffffff');
+
+            const lineY = decoration === 'underline' ? textH * 0.38 : 0;
+
+            entry.strokeNode.moveTo(startX, lineY);
+            entry.strokeNode.lineTo(endX, lineY);
+            entry.strokeNode.stroke({ color: strokeColorNum, width: lineThickness, alpha: 1 });
+          }
+        }
+
+        if (layer.shadowEnabled && layer.shadowType !== 'in') {
+          node.style.dropShadow = {
+            alpha: layer.shadowOpacity ?? 0.5,
+            angle: Math.atan2(layer.shadowOffsetY ?? 4, layer.shadowOffsetX ?? 0),
+            blur: layer.shadowBlur ?? 8,
+            color: layer.shadowColor || '#000000',
+            distance: Math.hypot(layer.shadowOffsetX ?? 0, layer.shadowOffsetY ?? 4),
+          };
+        } else {
+          node.style.dropShadow = false;
+        }
+
+        if (entry.shadowNode) {
+          if (layer.shadowEnabled && layer.shadowType === 'in') {
+            const w = layer.width || 600;
+            const h = node.height || layer.fontSize || 48;
+            drawShadowForLayer(
+              entry.shadowNode,
+              entry.innerShadowMask,
+              container,
+              node,
+              layer,
+              w,
+              h,
+              w,
+              h
+            );
+          } else {
+            entry.shadowNode.clear();
+            if (entry.innerShadowMask) entry.innerShadowMask.clear();
+          }
+        }
       } else if (layer.type === 'shape' && node) {
         const w = layer.width || 200;
         const h = layer.height || 200;
         const fillColorNum = hexToNumber(evalProps.fillColor);
         drawShapeIntoGraphics(node, layer.shapeType, w, h, fillColorNum, layer.borderRadius);
+
+        if (entry.shadowNode) {
+          drawShadowForLayer(
+            entry.shadowNode,
+            entry.innerShadowMask,
+            container,
+            node,
+            layer,
+            w,
+            h,
+            w,
+            h
+          );
+        }
+
+        if (entry.strokeNode) {
+          if (layer.strokeWidth && layer.strokeWidth > 0) {
+            const strokeColorNum = hexToNumber(layer.strokeColor || '#ffffff');
+            drawStrokeForShape(
+              entry.strokeNode,
+              layer.shapeType,
+              w,
+              h,
+              strokeColorNum,
+              layer.strokeWidth,
+              layer.strokeStyle || 'solid',
+              layer.borderRadius
+            );
+          } else {
+            entry.strokeNode.clear();
+          }
+        }
       } else if (layer.type === 'image' && node && layer.src) {
-        // Update dimensions if texture already loaded
+        const w = layer.width || 300;
+        const h = layer.height || 300;
+        const cropZoom = layer.cropZoom || 1;
+        const rawOffsetX = layer.cropOffsetX || 0;
+        const rawOffsetY = layer.cropOffsetY || 0;
+
+        // Symmetric crop shapes (square, circle, star, hexagon, pentagon, diamond, heart) use 1:1 aspect ratio mask
+        const isSymmetricShape = layer.cropShape && layer.cropShape !== 'none' && layer.cropShape !== 'rectangle';
+        const maskW = isSymmetricShape ? Math.min(w, h) : w;
+        const maskH = isSymmetricShape ? Math.min(w, h) : h;
+
+        // Check if texture is cached and assign immediately before calculating cover size
+        let tex = node.texture;
+        if ((!tex || tex === Texture.WHITE) && layer.src) {
+          const cached = textureCacheRef.current.get(layer.src);
+          if (cached) {
+            node.texture = cached;
+            node.scale.set(1, 1);
+            tex = cached;
+          }
+        }
+
+        // Calculate cover image size inside mask (preserving natural aspect ratio)
+        let coverW = maskW;
+        let coverH = maskH;
+
+        if (tex && tex.width && tex.height && tex.width > 1 && tex.height > 1) {
+          const imgW = tex.width;
+          const imgH = tex.height;
+          const scale = Math.max(maskW / imgW, maskH / imgH);
+          coverW = imgW * scale;
+          coverH = imgH * scale;
+        }
+
+        node.width = coverW * cropZoom;
+        node.height = coverH * cropZoom;
+        node.x = rawOffsetX * (maskW / 200);
+        node.y = rawOffsetY * (maskH / 200);
+
+        // Mask for image cropping
+        if (entry.maskNode) {
+          if (layer.cropShape && layer.cropShape !== 'none') {
+            drawShapeIntoGraphics(entry.maskNode, layer.cropShape, maskW, maskH, 0xffffff, layer.borderRadius);
+            node.mask = entry.maskNode;
+          } else {
+            entry.maskNode.clear();
+            node.mask = null;
+          }
+        }
+
+        if (entry.shadowNode) {
+          drawShadowForLayer(
+            entry.shadowNode,
+            entry.innerShadowMask,
+            container,
+            node,
+            layer,
+            w,
+            h,
+            maskW,
+            maskH
+          );
+        }
+
+        // Custom Stroke for image (crop contour or rectangular border)
+        if (entry.strokeNode) {
+          if (layer.strokeWidth && layer.strokeWidth > 0) {
+            const strokeColorNum = hexToNumber(layer.strokeColor || '#ffffff');
+            const borderShape = (layer.cropShape && layer.cropShape !== 'none') ? layer.cropShape : 'rect';
+            drawStrokeForShape(
+              entry.strokeNode,
+              borderShape,
+              maskW,
+              maskH,
+              strokeColorNum,
+              layer.strokeWidth,
+              layer.strokeStyle || 'solid',
+              layer.borderRadius
+            );
+          } else {
+            entry.strokeNode.clear();
+          }
+        }
+
         const cachedTex = textureCacheRef.current.get(layer.src);
         if (cachedTex && node.texture !== Texture.WHITE) {
-          node.width = layer.width || 300;
-          node.height = layer.height || 300;
           node.visible = true;
         } else if (!cachedTex) {
-          // Texture not loaded yet — kick off load if not already in progress
           const layerId = layer.id;
-          const targetW = layer.width || 300;
-          const targetH = layer.height || 300;
           loadTextureAsync(layer.src).then((tex) => {
             const currentEntry = displayNodesRef.current.get(layerId);
             if (currentEntry && currentEntry.node && !currentEntry.node.destroyed && tex) {
               currentEntry.node.texture = tex;
-              currentEntry.node.width = targetW;
-              currentEntry.node.height = targetH;
+              currentEntry.node.scale.set(1, 1);
               currentEntry.node.visible = true;
               if (pixiAppRef.current) {
-                pixiAppRef.current.render();
+                renderSceneGraph(currentTimeRef.current);
               }
-              setRenderTick((v) => v + 1);
             }
           });
         }
@@ -736,7 +1243,11 @@ export const ViewportCanvas = forwardRef<ViewportCanvasRef, ViewportCanvasProps>
   };
 
   const selectedLayer = layers.find((l) => l.id === selectedLayerId);
-  const evalSelected = selectedLayer ? evaluateLayerAtTime(selectedLayer, currentTime) : null;
+  const evalSelected = selectedLayer
+    ? (editorMode === 'design'
+      ? { x: selectedLayer.x, y: selectedLayer.y, scaleX: selectedLayer.scaleX, scaleY: selectedLayer.scaleY, rotation: selectedLayer.rotation, opacity: selectedLayer.opacity, fillColor: selectedLayer.fillColor }
+      : evaluateLayerAtTime(selectedLayer, currentTime))
+    : null;
 
   const handleRotateStart = (e: React.MouseEvent) => {
     if (!selectedLayerId || !evalSelected || !containerRef.current) return;
@@ -842,19 +1353,24 @@ export const ViewportCanvas = forwardRef<ViewportCanvasRef, ViewportCanvasProps>
         {layers.map((l) => {
           if (!l.visible) return null;
           const isSelected = l.id === selectedLayerId;
-          const evalL = evaluateLayerAtTime(l, currentTime);
+          const evalL = editorMode === 'design'
+            ? { x: l.x, y: l.y, scaleX: l.scaleX, scaleY: l.scaleY, rotation: l.rotation, opacity: l.opacity, fillColor: l.fillColor }
+            : evaluateLayerAtTime(l, currentTime);
           const entry = displayNodesRef.current.get(l.id);
           const measuredTextH = entry?.node?.height
             ? Math.max(10, Math.round(entry.node.height))
             : Math.round((l.fontSize || 48) * 1.25);
-          const layerW = l.width || (l.type === 'text' ? 500 : 200);
-          const layerH = l.type === 'text' ? measuredTextH : (l.height || 200);
+          const isSymmetricCrop = l.type === 'image' && l.cropShape && l.cropShape !== 'none' && l.cropShape !== 'rectangle';
+          const cropDim = isSymmetricCrop ? Math.min(l.width || 200, l.height || 200) : null;
+          const layerW = cropDim || l.width || (l.type === 'text' ? 500 : 200);
+          const layerH = cropDim || (l.type === 'text' ? measuredTextH : (l.height || 200));
 
           return (
             <div
               key={l.id}
               onMouseDown={(e) => {
                 if (l.locked) return;
+                if (editingLayerId === l.id) return;
                 e.stopPropagation();
                 onSelectLayer(l.id);
                 setIsDraggingElement(true);
@@ -864,6 +1380,14 @@ export const ViewportCanvas = forwardRef<ViewportCanvasRef, ViewportCanvasProps>
                   elemX: evalL.x,
                   elemY: evalL.y,
                 };
+              }}
+              onDoubleClick={(e) => {
+                if (l.locked) return;
+                if (l.type === 'text') {
+                  e.stopPropagation();
+                  onSelectLayer(l.id);
+                  setEditingLayerId(l.id);
+                }
               }}
               className={`absolute pointer-events-auto cursor-move group transition-shadow ${
                 isSelected ? 'border-2 border-indigo-500 rounded-sm' : 'border border-transparent hover:border-indigo-500/30'
@@ -876,39 +1400,81 @@ export const ViewportCanvas = forwardRef<ViewportCanvasRef, ViewportCanvasProps>
                 transform: `translate(-50%, -50%) rotate(${evalL.rotation}deg) scale(${evalL.scaleX}, ${evalL.scaleY})`,
               }}
             >
-              {isSelected && (
+              {editingLayerId === l.id ? (
+                <textarea
+                  autoFocus
+                  value={l.text || ''}
+                  onChange={(e) => onUpdateLayer(l.id, { text: e.target.value })}
+                  onBlur={() => setEditingLayerId(null)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') setEditingLayerId(null);
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      setEditingLayerId(null);
+                    }
+                  }}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onFocus={(e) => e.target.select()}
+                  className="w-full h-full bg-black/60 text-white rounded outline-none ring-2 ring-indigo-500 p-1 resize-none overflow-hidden"
+                  style={{
+                    fontFamily: l.fontFamily || 'Inter, sans-serif',
+                    fontSize: `${l.fontSize || 48}px`,
+                    color: l.fillColor || '#ffffff',
+                    textAlign: l.textAlign || 'center',
+                    letterSpacing: `${l.letterSpacing || 0}px`,
+                    fontWeight: (function() {
+                      const weightMap: Record<string, string> = {
+                        'thin': '100',
+                        'default': '400',
+                        'medium': '600',
+                        'bold': '800',
+                      };
+                      const parts = (l.fontStyle || 'default').split('-');
+                      return weightMap[parts[0]] || '400';
+                    })(),
+                    fontStyle: (l.fontStyle || '').includes('italic') ? 'italic' : 'normal',
+                    textDecoration: (l.fontStyle || '').includes('underline') ? 'underline' : (l.fontStyle || '').includes('strikethrough') ? 'line-through' : 'none',
+                    textTransform: l.textTransform || 'none',
+                    lineHeight: '1.25',
+                  }}
+                />
+              ) : (
                 <>
-                  {/* 8 Resize Handles (4 corners + 4 edge midpoints) */}
-                  {handles.map(({ pos, style }) => {
-                    const isCorner = ['tl', 'tr', 'bl', 'br'].includes(pos);
-                    return (
+                  {isSelected && (
+                    <>
+                      {/* 8 Resize Handles (4 corners + 4 edge midpoints) */}
+                      {handles.map(({ pos, style }) => {
+                        const isCorner = ['tl', 'tr', 'bl', 'br'].includes(pos);
+                        return (
+                          <div
+                            key={pos}
+                            onMouseDown={(e) => handleResizeStart(e, pos)}
+                            className={`absolute z-10 pointer-events-auto ${
+                              isCorner
+                                ? 'w-[10px] h-[10px] bg-white border-2 border-indigo-600 rounded-full shadow-md hover:bg-indigo-200 hover:scale-125 transition-all'
+                                : 'w-[8px] h-[8px] bg-indigo-400 border border-indigo-600 rounded-sm shadow hover:bg-indigo-200 hover:scale-125 transition-all'
+                            }`}
+                            style={{
+                              ...style,
+                              cursor: getHandleCursor(pos),
+                            }}
+                          />
+                        );
+                      })}
+
+                      {/* Rotation handle */}
                       <div
-                        key={pos}
-                        onMouseDown={(e) => handleResizeStart(e, pos)}
-                        className={`absolute z-10 pointer-events-auto ${
-                          isCorner
-                            ? 'w-[10px] h-[10px] bg-white border-2 border-indigo-600 rounded-full shadow-md hover:bg-indigo-200 hover:scale-125 transition-all'
-                            : 'w-[8px] h-[8px] bg-indigo-400 border border-indigo-600 rounded-sm shadow hover:bg-indigo-200 hover:scale-125 transition-all'
-                        }`}
-                        style={{
-                          ...style,
-                          cursor: getHandleCursor(pos),
-                        }}
+                        onMouseDown={handleRotateStart}
+                        className="absolute -top-6 left-1/2 -translate-x-1/2 w-3 h-3 bg-indigo-500 rounded-full shadow cursor-grab hover:bg-indigo-400 hover:scale-125 transition-all pointer-events-auto"
                       />
-                    );
-                  })}
+                      <div className="absolute -top-6 left-1/2 -translate-x-1/2 h-6 w-0.5 bg-indigo-500/60 -z-10" />
 
-                  {/* Rotation handle */}
-                  <div
-                    onMouseDown={handleRotateStart}
-                    className="absolute -top-6 left-1/2 -translate-x-1/2 w-3 h-3 bg-indigo-500 rounded-full shadow cursor-grab hover:bg-indigo-400 hover:scale-125 transition-all pointer-events-auto"
-                  />
-                  <div className="absolute -top-6 left-1/2 -translate-x-1/2 h-6 w-0.5 bg-indigo-500/60 -z-10" />
-
-                  {/* Label */}
-                  <div className="absolute -bottom-7 left-1/2 -translate-x-1/2 bg-indigo-600 text-white text-[10px] font-mono px-1.5 py-0.5 rounded shadow opacity-90 whitespace-nowrap pointer-events-none">
-                    {l.name} · {Math.round(layerW)}×{Math.round(layerH)}
-                  </div>
+                      {/* Label */}
+                      <div className="absolute -bottom-7 left-1/2 -translate-x-1/2 bg-indigo-600 text-white text-[10px] font-mono px-1.5 py-0.5 rounded shadow opacity-90 whitespace-nowrap pointer-events-none">
+                        {l.name} · {Math.round(layerW)}×{Math.round(layerH)}
+                      </div>
+                    </>
+                  )}
                 </>
               )}
             </div>

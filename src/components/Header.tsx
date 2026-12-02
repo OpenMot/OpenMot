@@ -5,8 +5,6 @@ import {
   ZoomOut, 
   Maximize2, 
   Sparkles,
-  Film,
-  Monitor,
   LayoutGrid,
   Check,
   Undo2,
@@ -50,69 +48,6 @@ export const Header: React.FC<HeaderProps> = ({
   onUndo,
   onRedo
 }) => {
-  const [showCustomRes, setShowCustomRes] = useState(canvasConfig.preset === 'custom');
-  // String-based inputs to avoid leading-zero bug and allow empty-field fallback
-  const [customWStr, setCustomWStr] = useState(String(canvasConfig.width));
-  const [customHStr, setCustomHStr] = useState(String(canvasConfig.height));
-
-  // Sync local inputs when canvasConfig prop changes (e.g., project loaded or preset changed)
-  React.useEffect(() => {
-    setCustomWStr(String(canvasConfig.width));
-    setCustomHStr(String(canvasConfig.height));
-    setShowCustomRes(canvasConfig.preset === 'custom');
-  }, [canvasConfig.width, canvasConfig.height, canvasConfig.preset]);
-
-  const handleCustomWChange = (val: string) => {
-    const stripped = val.replace(/^0+(?=\d)/, '');
-    setCustomWStr(stripped);
-    const num = parseInt(stripped, 10);
-    if (!isNaN(num) && num >= 100) {
-      setCanvasConfig(prev => ({ ...prev, preset: 'custom', width: num }));
-    }
-  };
-
-  const handleCustomWBlur = () => {
-    const num = parseInt(customWStr, 10);
-    const fallback = isNaN(num) || num < 100 ? 500 : num;
-    setCustomWStr(String(fallback));
-    setCanvasConfig(prev => ({ ...prev, preset: 'custom', width: fallback }));
-  };
-
-  const handleCustomHChange = (val: string) => {
-    const stripped = val.replace(/^0+(?=\d)/, '');
-    setCustomHStr(stripped);
-    const num = parseInt(stripped, 10);
-    if (!isNaN(num) && num >= 100) {
-      setCanvasConfig(prev => ({ ...prev, preset: 'custom', height: num }));
-    }
-  };
-
-  const handleCustomHBlur = () => {
-    const num = parseInt(customHStr, 10);
-    const fallback = isNaN(num) || num < 100 ? 500 : num;
-    setCustomHStr(String(fallback));
-    setCanvasConfig(prev => ({ ...prev, preset: 'custom', height: fallback }));
-  };
-
-  const handlePresetChange = (preset: CanvasPreset) => {
-    if (preset === 'square') {
-      setCanvasConfig(prev => ({ ...prev, preset, width: 1080, height: 1080 }));
-      setCustomWStr('1080'); setCustomHStr('1080');
-      setShowCustomRes(false);
-    } else if (preset === 'landscape') {
-      setCanvasConfig(prev => ({ ...prev, preset, width: 1920, height: 1080 }));
-      setCustomWStr('1920'); setCustomHStr('1080');
-      setShowCustomRes(false);
-    } else if (preset === 'portrait') {
-      setCanvasConfig(prev => ({ ...prev, preset, width: 1080, height: 1920 }));
-      setCustomWStr('1080'); setCustomHStr('1920');
-      setShowCustomRes(false);
-    } else {
-      setShowCustomRes(true);
-      setCanvasConfig(prev => ({ ...prev, preset: 'custom' }));
-    }
-  };
-
   return (
     <header className="h-14 bg-[#121318] border-b border-[#22242d] px-4 flex items-center justify-between gap-4 select-none shrink-0 z-30">
       {/* Left: Dashboard Button & Project Name */}
@@ -140,64 +75,14 @@ export const Header: React.FC<HeaderProps> = ({
             className="bg-transparent text-xs font-bold text-white outline-none hover:bg-[#1c1e27]/60 focus:bg-[#1c1e27] px-2 py-1 rounded transition-colors w-36 sm:w-48 truncate"
           />
         </div>
-      </div>
 
-      {/* Center: Canvas Resolution & FPS Controls */}
-      <div className="hidden md:flex items-center gap-2 bg-[#09090b] p-1 rounded-lg border border-[#22242d]">
-        <Monitor className="w-4 h-4 text-zinc-400 ml-2" />
-        <select
-          value={canvasConfig.preset}
-          onChange={(e) => handlePresetChange(e.target.value as CanvasPreset)}
-          className="bg-transparent text-xs text-zinc-200 font-medium border-none outline-none cursor-pointer py-1 px-1"
-        >
-          <option value="square" className="bg-[#121318]">1:1 Square (1080x1080)</option>
-          <option value="landscape" className="bg-[#121318]">16:9 Landscape (1920x1080)</option>
-          <option value="portrait" className="bg-[#121318]">9:16 Story/Reel (1080x1920)</option>
-          <option value="custom" className="bg-[#121318]">Custom Resolution...</option>
-        </select>
+        <div className="h-4 w-px bg-[#22242d]" />
 
-        {showCustomRes && (
-          <div className="flex items-center gap-1.5 text-xs text-zinc-400 pl-1 border-l border-[#22242d]">
-            <span className="text-[10px] text-zinc-500 font-medium">W</span>
-            <input
-              type="text"
-              inputMode="numeric"
-              value={customWStr}
-              onChange={(e) => handleCustomWChange(e.target.value)}
-              onBlur={handleCustomWBlur}
-              className="w-14 bg-[#16171d] text-center text-zinc-200 rounded border border-[#2e303a] px-1 py-0.5 text-xs outline-none"
-              placeholder="500"
-              title="Width (px)"
-            />
-            <span className="text-zinc-600">×</span>
-            <span className="text-[10px] text-zinc-500 font-medium">H</span>
-            <input
-              type="text"
-              inputMode="numeric"
-              value={customHStr}
-              onChange={(e) => handleCustomHChange(e.target.value)}
-              onBlur={handleCustomHBlur}
-              className="w-14 bg-[#16171d] text-center text-zinc-200 rounded border border-[#2e303a] px-1 py-0.5 text-xs outline-none"
-              placeholder="500"
-              title="Height (px)"
-            />
-          </div>
-        )}
-
-        <div className="h-4 w-px bg-[#22242d] mx-1" />
-
-        {/* FPS selector */}
-        <div className="flex items-center gap-1">
-          <Film className="w-3.5 h-3.5 text-zinc-400 ml-1" />
-          <select
-            value={canvasConfig.fps}
-            onChange={(e) => setCanvasConfig(prev => ({ ...prev, fps: Number(e.target.value) as 24 | 30 | 60 }))}
-            className="bg-transparent text-xs text-zinc-200 font-medium border-none outline-none cursor-pointer py-1 pr-2"
-          >
-            <option value={24} className="bg-[#121318]">24 FPS</option>
-            <option value={30} className="bg-[#121318]">30 FPS</option>
-            <option value={60} className="bg-[#121318]">60 FPS</option>
-          </select>
+        {/* Canvas size indicator (read-only, just display) */}
+        <div className="hidden md:flex items-center gap-1.5 text-[11px] text-zinc-500 font-mono">
+          <span>{canvasConfig.width}×{canvasConfig.height}</span>
+          <span className="text-zinc-600">•</span>
+          <span>{canvasConfig.fps}fps</span>
         </div>
       </div>
 
@@ -280,7 +165,7 @@ export const Header: React.FC<HeaderProps> = ({
           className="flex items-center gap-2 px-4 py-1.5 bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white rounded-lg text-xs font-semibold shadow-lg shadow-indigo-500/25 transition-all active:scale-95 cursor-pointer"
         >
           <Download className="w-4 h-4" />
-          <span>Export Motion</span>
+          <span>Export</span>
         </button>
       </div>
     </header>

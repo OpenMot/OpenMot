@@ -546,6 +546,7 @@ export const App: React.FC = () => {
               setZoom={setZoom}
               onSelectLayer={setSelectedLayerId}
               onUpdateLayer={handleUpdateLayer}
+              editorMode={editorMode}
             />
 
             <RightPanel
@@ -560,26 +561,30 @@ export const App: React.FC = () => {
               }}
               loadedFonts={loadedFonts}
               onOpenFontModal={() => setIsFontModalOpen(true)}
+              canvasConfig={canvasConfig}
+              onUpdateCanvasConfig={updateCanvasConfig}
             />
           </div>
 
-          {/* Bottom Motion Timeline Scrubber Panel */}
+          {/* Bottom Motion Timeline Scrubber Panel — hidden in Design mode like Jitter.video */}
           {editorMode === 'animate' && (
             <TimelinePanel
-            layers={layers}
-            selectedLayerId={selectedLayerId}
-            currentTime={currentTime}
-            setCurrentTime={setCurrentTime}
-            isPlaying={isPlaying}
-            setIsPlaying={setIsPlaying}
-            isLooping={isLooping}
-            setIsLooping={setIsLooping}
-            canvasConfig={canvasConfig}
-            setCanvasConfig={setCanvasConfig}
-            onAddKeyframe={handleAddKeyframe}
-            onUpdateKeyframe={handleUpdateKeyframe}
-            onDeleteKeyframe={handleDeleteKeyframe}
-          />
+              layers={layers}
+              selectedLayerId={selectedLayerId}
+              currentTime={currentTime}
+              setCurrentTime={setCurrentTime}
+              isPlaying={isPlaying}
+              setIsPlaying={setIsPlaying}
+              isLooping={isLooping}
+              setIsLooping={setIsLooping}
+              canvasConfig={canvasConfig}
+              setCanvasConfig={setCanvasConfig}
+              onAddKeyframe={handleAddKeyframe}
+              onUpdateKeyframe={handleUpdateKeyframe}
+              onDeleteKeyframe={handleDeleteKeyframe}
+              onUpdateLayer={handleUpdateLayer}
+              editorMode={editorMode}
+            />
           )}
 
           {/* Custom Font Uploader Modal */}

@@ -43,6 +43,32 @@ export interface PropertyTrack {
   keyframes: Keyframe[];
 }
 
+export type AnimationPresetType = 'fade' | 'slide' | 'scale' | 'blur' | 'bounce';
+export type AnimationMode = 'in' | 'out';
+
+export interface AnimationPreset {
+  type: AnimationPresetType;
+  mode: AnimationMode;
+  duration: number;   // in seconds (e.g. 0.44)
+  offset: number;     // start time offset from element start (seconds)
+  easing: EasingType;
+  disabled?: boolean; // when true, animation is hidden/disabled but not deleted
+}
+
+export type CropShapeType = 
+  | 'none' 
+  | 'square' 
+  | 'rectangle' 
+  | 'circle' 
+  | 'star' 
+  | 'hexagon' 
+  | 'pentagon' 
+  | 'diamond' 
+  | 'heart';
+
+export type StrokeLineType = 'solid' | 'dotted' | 'dashed';
+export type ShadowType = 'out' | 'in';
+
 export interface Layer {
   id: string;
   name: string;
@@ -62,6 +88,16 @@ export interface Layer {
   fillColor: string; // hex #ffffff
   strokeColor?: string;
   strokeWidth?: number;
+  strokeStyle?: StrokeLineType;
+
+  // Shadow props
+  shadowEnabled?: boolean;
+  shadowType?: ShadowType;
+  shadowColor?: string;
+  shadowOffsetX?: number;
+  shadowOffsetY?: number;
+  shadowBlur?: number;
+  shadowOpacity?: number;
   
   // Shape specific
   shapeType?: ShapeType;
@@ -72,14 +108,23 @@ export interface Layer {
   fontSize?: number;
   fontFamily?: string;
   fontWeight?: string;
-  fontStyle?: 'normal' | 'italic';
+  fontStyle?: string; // Changed to string to support custom values like 'thin-italic', 'bold-underline', etc.
   textAlign?: 'left' | 'center' | 'right';
+  letterSpacing?: number;
+  textTransform?: 'none' | 'uppercase' | 'lowercase' | 'capitalize';
   
   // Image specific
   src?: string;
+  cropShape?: CropShapeType;
+  cropZoom?: number;
+  cropOffsetX?: number;
+  cropOffsetY?: number;
 
   // Animation Tracks
   tracks: PropertyTrack[];
+
+  // Animation Preset (e.g. Fade In/Out from Presets panel)
+  animation?: AnimationPreset;
 }
 
 export type CanvasPreset = 'square' | 'landscape' | 'portrait' | 'custom';

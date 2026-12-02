@@ -1,5 +1,6 @@
 import type { Layer, AnimatableProperty, Keyframe } from '../types/motion';
 import { interpolateValue } from './easings';
+import gsap from 'gsap';
 
 export interface EvaluatedLayerProps {
   x: number;
@@ -13,10 +14,10 @@ export interface EvaluatedLayerProps {
 
 /**
  * Evaluates all animatable properties for a given layer at exact timestamp `t` (in seconds).
- * Optimized to prevent Garbage Collection allocation churn during 60 FPS animation loop.
+ * Handles both keyframe-based animation tracks AND preset-based animations (Fade, etc.).
  */
 export function evaluateLayerAtTime(layer: Layer, t: number): EvaluatedLayerProps {
-  return {
+  const result: EvaluatedLayerProps = {
     x: getPropValue('x', layer.x, layer, t),
     y: getPropValue('y', layer.y, layer, t),
     scaleX: getPropValue('scaleX', layer.scaleX, layer, t),
@@ -25,6 +26,40 @@ export function evaluateLayerAtTime(layer: Layer, t: number): EvaluatedLayerProp
     opacity: getPropValue('opacity', layer.opacity, layer, t),
     fillColor: getPropValue('fillColor', layer.fillColor, layer, t),
   };
+
+  // Apply animation preset effects on top of keyframe results
+  if (layer.animation && !layer.animation.disabled) {
+    const preset = layer.animation;
+    const animStart = preset.offset;
+    const animEnd = preset.offset + preset.duration;
+
+    if (preset.type === 'fade') {
+      const easeFn = gsap.parseEase(preset.easing) || gsap.parseEase('power2.inOut');
+
+      if (preset.mode === 'in') {
+        // Fade In: opacity 0 → baseOpacity over duration
+        if (t < animStart) {
+          result.opacity = 0;
+        } else if (t >= animStart && t <= animEnd) {
+          const progress = preset.duration > 0 ? (t - animStart) / preset.duration : 1;
+          result.opacity = result.opacity * easeFn(Math.min(1, Math.max(0, progress)));
+        }
+        // After animEnd, opacity stays at full (result.opacity as-is)
+      } else if (preset.mode === 'out') {
+        // Fade Out: baseOpacity → 0 over duration
+        if (t < animStart) {
+          // Before fade-out starts, opacity stays at full
+        } else if (t >= animStart && t <= animEnd) {
+          const progress = preset.duration > 0 ? (t - animStart) / preset.duration : 1;
+          result.opacity = result.opacity * (1 - easeFn(Math.min(1, Math.max(0, progress))));
+        } else if (t > animEnd) {
+          result.opacity = 0;
+        }
+      }
+    }
+  }
+
+  return result;
 }
 
 function getPropValue<T extends number | string>(
@@ -64,3 +99,4 @@ function getPropValue<T extends number | string>(
 
   return baseVal;
 }
+
